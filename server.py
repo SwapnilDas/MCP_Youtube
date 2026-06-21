@@ -15,6 +15,8 @@ import httpx
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ConfigDict
 from mcp.server.fastmcp import FastMCP
+from youtube_transcript_api import YouTubeTranscriptApi
+from youtube_transcript_api._errors import TranscriptsDisabled, NoTranscriptFound
 
 # Load .env from this file's directory (works even when cwd differs, e.g. Claude Desktop).
 _ENV_FILE = Path(__file__).resolve().parent / ".env"
@@ -242,6 +244,87 @@ async def youtube_get_video_details(params: GetVideoDetailsInput) -> str:
     }
 
     return json.dumps(result, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Tool 3: get_transcript
+# ---------------------------------------------------------------------------
+
+class GetTranscriptInput(BaseModel):
+    """Input parameters for youtube_get_transcript."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    video_id: str = Field(
+        ...,
+        description=(
+            "The YouTube video ID, e.g. 'dQw4w9WgXcQ' "
+            "(the part after 'v=' in a youtube.com/watch?v=... URL)"
+        ),
+        min_length=1,
+        max_length=20,
+    )
+    language: str = Field(
+        default="en",
+        description="Language code for the transcript (e.g. 'en', 'es', 'fr'). Defaults to English.",
+    )
+
+
+@mcp.tool(
+    name="youtube_get_transcript",
+    annotations={
+        "title": "Get YouTube Video Transcript",
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+)
+async def youtube_get_transcript(params: GetTranscriptInput) -> str:
+    """Get the transcript for a YouTube video.
+
+    Args:
+        params (GetTranscriptInput):
+            - video_id (str): the YouTube video ID
+            - language (str): language code (default: 'en')
+
+    Returns:
+        str: JSON object with video_id, transcript as plain text,
+             and language. Returns a JSON object with an "error" key
+             if transcripts are not available.
+    """
+    try:
+        transcript_data = YouTubeTranscriptApi.get_transcript(
+            params.video_id, languages=[params.language]
+        )
+        transcript_text = " ".join(item["text"] for item in transcript_data)
+
+        return json.dumps(
+            {
+                "video_id": params.video_id,
+                "language": params.language,
+                "transcript": transcript_text,
+            },
+            indent=2,
+        )
+    except NoTranscriptFound:
+        return json.dumps(
+            {
+                "error": f"No transcript found for video '{params.video_id}' in language '{params.language}'"
+            }
+        )
+    except TranscriptsDisabled:
+        return json.dumps(
+            {
+                "error": f"Transcripts are disabled for video '{params.video_id}'"
+            }
+        )
+    except Exception as e:
+        return json.dumps(
+            {
+                "error": f"Failed to fetch transcript: {str(e)}"
+            }
+        )
 
 
 # ---------------------------------------------------------------------------
