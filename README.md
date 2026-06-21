@@ -1,6 +1,6 @@
 # YouTube MCP Server
 
-A small MCP server that gives Claude three tools:
+A small MCP server that gives Claude five tools:
 
 - **youtube_search_videos** - search YouTube by keyword, get back titles,
   channels, descriptions, and links
@@ -8,6 +8,10 @@ A small MCP server that gives Claude three tools:
   count, duration, and description for a specific video ID
 - **youtube_get_transcript** - fetch the transcript (captions) for a video
   as plain text, with optional language selection
+- **youtube_save_summary** - save a video summary to your Obsidian vault
+  (organized by channel as markdown files)
+- **youtube_read_knowledge_base** - read back saved summaries from your
+  Obsidian vault (single channel or all channels)
 
 ## 1. Get a YouTube Data API key (free)
 
@@ -34,7 +38,7 @@ pip install -r requirements.txt
 (If you're on a system that blocks regular pip installs, add
 `--break-system-packages` to that command.)
 
-## 3. Set your API key
+## 3. Set your API key and Obsidian path (optional)
 
 Set the `YOUTUBE_API_KEY` environment variable to the key you copied in
 step 1. On macOS/Linux:
@@ -48,6 +52,24 @@ On Windows (PowerShell):
 ```powershell
 $env:YOUTUBE_API_KEY="your-key-here"
 ```
+
+**Optional:** If you want to use the knowledge base tools (`youtube_save_summary`
+and `youtube_read_knowledge_base`), also set `OBSIDIAN_YOUTUBE_PATH` to point
+to a folder in your Obsidian vault:
+
+```bash
+export OBSIDIAN_YOUTUBE_PATH="/Users/username/Documents/Obsidian Vault/YouTube/"
+```
+
+On Windows:
+
+```powershell
+$env:OBSIDIAN_YOUTUBE_PATH="C:\Users\username\Documents\Obsidian Vault\YouTube\"
+```
+
+The path should end with a trailing slash and point to an existing folder (or
+one that can be created). If you skip this, the search and transcript tools
+will still work; only the knowledge base tools will return an error.
 
 ## 4. Test it runs
 
@@ -98,6 +120,23 @@ You can also ask Claude to fetch transcripts:
 
 Claude will call `youtube_get_transcript` and return the full text.
 
+### Knowledge Base (Optional)
+
+If you've set `OBSIDIAN_YOUTUBE_PATH`, you can save and retrieve video summaries:
+
+> "Save a summary for the video 'The Art of Focus' from channel 'Cal Newport' with this summary: - Key point 1\n- Key point 2\n- Key point 3. Video URL: https://youtube.com/watch?v=dQw4w9WgXcQ"
+
+Claude will call `youtube_save_summary` to store it in your Obsidian vault
+under `Cal Newport.md`.
+
+> "Show me all saved summaries for the Cal Newport channel"
+
+Claude will call `youtube_read_knowledge_base` to retrieve them.
+
+> "Show me my entire YouTube knowledge base"
+
+Claude will retrieve summaries from all channels.
+
 ## Notes
 
 - This server only **reads** public YouTube data - it can't upload videos,
@@ -109,3 +148,7 @@ Claude will call `youtube_get_transcript` and return the full text.
 - If you ever see a 403 error on search or video details, double check that
   the YouTube Data API v3 is enabled for your Google Cloud project and that
   you haven't exceeded the daily quota.
+- The `youtube_save_summary` and `youtube_read_knowledge_base` tools are
+  optional and require `OBSIDIAN_YOUTUBE_PATH` to be set. They create and
+  read markdown files in your Obsidian vault, with each channel getting its
+  own file. Duplicate detection works via embedded video IDs in HTML comments.

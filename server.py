@@ -10,6 +10,7 @@ import os
 import re
 import json
 from pathlib import Path
+from datetime import date
 
 import httpx
 from dotenv import load_dotenv
@@ -28,6 +29,7 @@ load_dotenv(_ENV_FILE)
 
 YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY")
 YOUTUBE_API_BASE = "https://www.googleapis.com/youtube/v3"
+OBSIDIAN_YOUTUBE_PATH = os.environ.get("OBSIDIAN_YOUTUBE_PATH")
 
 if not YOUTUBE_API_KEY:
     raise ValueError(
@@ -324,6 +326,245 @@ async def youtube_get_transcript(params: GetTranscriptInput) -> str:
                 "error": f"Failed to fetch transcript: {str(e)}"
             }
         )
+
+
+# ---------------------------------------------------------------------------
+# Tool 4: save_summary
+# ---------------------------------------------------------------------------
+
+class SaveSummaryInput(BaseModel):
+    """Input parameters for youtube_save_summary."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    video_id: str = Field(
+        ...,
+        description="The YouTube video ID",
+        min_length=1,
+        max_length=20,
+    )
+    channel_name: str = Field(
+        ...,
+        description="Name of the YouTube channel (used as filename)",
+        min_length=1,
+        max_length=200,
+    )
+    video_title: str = Field(
+        ...,
+        description="Title of the video",
+        min_length=1,
+        max_length=500,
+    )
+    summary: str = Field(
+        ...,
+        description="Bullet-point summary to save",
+        min_length=1,
+    )
+    video_url: str = Field(
+        default="",
+        description="Optional YouTube URL for the video",
+    )
+
+
+def _sanitize_filename(name: str) -> str:
+    """Remove or replace characters that aren't filesystem-safe."""
+    unsafe_chars = r'[/\\:*?"<>|]'
+    sanitized = re.sub(unsafe_chars, "", name).strip()
+    return sanitized if sanitized else "Untitled"
+
+
+@mcp.tool(
+    name="youtube_save_summary",
+    annotations={
+        "title": "Save YouTube Video Summary",
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    },
+)
+async def youtube_save_summary(params: SaveSummaryInput) -> str:
+    """Save a video summary to the Obsidian YouTube knowledge base.
+
+    Args:
+        params (SaveSummaryInput):
+            - video_id (str): YouTube video ID
+            - channel_name (str): channel name for the file
+            - video_title (str): video title
+            - summary (str): bullet-point summary text
+            - video_url (str, optional): YouTube URL
+
+    Returns:
+        str: JSON confirmation with file path and status
+    """
+    if not OBSIDIAN_YOUTUBE_PATH:
+        return json.dumps(
+            {
+                "error": "OBSIDIAN_YOUTUBE_PATH environment variable is not set"
+            }
+        )
+
+    vault_path = Path(OBSIDIAN_YOUTUBE_PATH)
+    try:
+        vault_path.mkdir(parents=True, exist_ok=True)
+    except Exception as e:
+        return json.dumps({"error": f"Failed to create vault folder: {str(e)}"})
+
+    sanitized_channel = _sanitize_filename(params.channel_name)
+    file_path = vault_path / f"{sanitized_channel}.md"
+
+    try:
+        if file_path.exists():
+            content = file_path.read_text(encoding="utf-8")
+            if f"video_id: {params.video_id}" in content:
+                return json.dumps(
+                    {
+                        "channel": params.channel_name,
+                        "video_title": params.video_title,
+                        "file_path": str(file_path),
+                        "status": "duplicate",
+                        "message": "This video has already been saved",
+                    }
+                )
+        else:
+            header = f"# {params.channel_name}\n\n"
+            file_path.write_text(header, encoding="utf-8")
+
+        today = date.today().isoformat()
+        url_link = f" | [Watch]({params.video_url})" if params.video_url else ""
+
+        entry = f"""
+## {params.video_title}
+<!-- video_id: {params.video_id} -->
+*Saved: {today}*{url_link}
+
+{params.summary}
+
+---
+"""
+
+        with open(file_path, "a", encoding="utf-8") as f:
+            f.write(entry)
+
+        return json.dumps(
+            {
+                "channel": params.channel_name,
+                "video_title": params.video_title,
+                "file_path": str(file_path),
+                "status": "saved",
+                "message": "Summary saved successfully",
+            }
+        )
+    except Exception as e:
+        return json.dumps({"error": f"Failed to save summary: {str(e)}"})
+
+
+# ---------------------------------------------------------------------------
+# Tool 5: read_knowledge_base
+# ---------------------------------------------------------------------------
+
+class ReadKnowledgeBaseInput(BaseModel):
+    """Input parameters for youtube_read_knowledge_base."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    channel_name: str = Field(
+        default="",
+        description="Optional channel name. If empty, reads all channels.",
+    )
+
+
+@mcp.tool(
+    name="youtube_read_knowledge_base",
+    annotations={
+        "title": "Read YouTube Knowledge Base",
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    },
+)
+async def youtube_read_knowledge_base(params: ReadKnowledgeBaseInput) -> str:
+    """Read video summaries from the Obsidian YouTube knowledge base.
+
+    Args:
+        params (ReadKnowledgeBaseInput):
+            - channel_name (str, optional): specific channel to read, or empty for all
+
+    Returns:
+        str: JSON object with content, channel name(s), and file count
+    """
+    if not OBSIDIAN_YOUTUBE_PATH:
+        return json.dumps(
+            {
+                "error": "OBSIDIAN_YOUTUBE_PATH environment variable is not set"
+            }
+        )
+
+    vault_path = Path(OBSIDIAN_YOUTUBE_PATH)
+
+    if not vault_path.exists():
+        return json.dumps(
+            {
+                "channel_name": params.channel_name or "all",
+                "content": "",
+                "file_count": 0,
+                "message": "Knowledge base folder does not exist yet",
+            }
+        )
+
+    try:
+        if params.channel_name:
+            sanitized_channel = _sanitize_filename(params.channel_name)
+            file_path = vault_path / f"{sanitized_channel}.md"
+
+            if not file_path.exists():
+                return json.dumps(
+                    {
+                        "channel_name": params.channel_name,
+                        "content": "",
+                        "file_count": 0,
+                        "message": f"No summaries found for channel '{params.channel_name}'",
+                    }
+                )
+
+            content = file_path.read_text(encoding="utf-8")
+            return json.dumps(
+                {
+                    "channel_name": params.channel_name,
+                    "content": content,
+                    "file_count": 1,
+                }
+            )
+        else:
+            md_files = sorted(vault_path.glob("*.md"))
+
+            if not md_files:
+                return json.dumps(
+                    {
+                        "channel_name": "all",
+                        "content": "",
+                        "file_count": 0,
+                        "message": "Knowledge base is empty",
+                    }
+                )
+
+            all_content = []
+            for file_path in md_files:
+                content = file_path.read_text(encoding="utf-8")
+                all_content.append(content)
+
+            combined = "\n\n---\n\n".join(all_content)
+
+            return json.dumps(
+                {
+                    "channel_name": "all",
+                    "content": combined,
+                    "file_count": len(md_files),
+                }
+            )
+    except Exception as e:
+        return json.dumps({"error": f"Failed to read knowledge base: {str(e)}"})
 
 
 # ---------------------------------------------------------------------------
