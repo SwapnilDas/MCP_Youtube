@@ -1,11 +1,13 @@
 # YouTube MCP Server
 
-A small MCP server that gives Claude two tools:
+A small MCP server that gives Claude three tools:
 
 - **youtube_search_videos** - search YouTube by keyword, get back titles,
   channels, descriptions, and links
 - **youtube_get_video_details** - look up view count, like count, comment
   count, duration, and description for a specific video ID
+- **youtube_get_transcript** - fetch the transcript (captions) for a video
+  as plain text, with optional language selection
 
 ## 1. Get a YouTube Data API key (free)
 
@@ -90,10 +92,20 @@ things like:
 Claude will call `youtube_search_videos`, then `youtube_get_video_details`
 on the results, and summarize them for you.
 
+You can also ask Claude to fetch transcripts:
+
+> "Get the transcript for video ID dQw4w9WgXcQ"
+
+Claude will call `youtube_get_transcript` and return the full text.
+
 ## Notes
 
 - This server only **reads** public YouTube data - it can't upload videos,
   post comments, or change anything on your channel.
-- If you ever see a 403 error, double check that the YouTube Data API v3
-  is enabled for your Google Cloud project and that you haven't exceeded
-  the daily quota.
+- The `youtube_search_videos` and `youtube_get_video_details` tools use the
+  YouTube Data API v3 (which requires an API key and has a 10,000 quota units
+  per day limit). The `youtube_get_transcript` tool does not use the API and
+  has no quota limits.
+- If you ever see a 403 error on search or video details, double check that
+  the YouTube Data API v3 is enabled for your Google Cloud project and that
+  you haven't exceeded the daily quota.
