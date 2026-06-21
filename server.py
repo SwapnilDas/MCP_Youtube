@@ -294,10 +294,9 @@ async def youtube_get_transcript(params: GetTranscriptInput) -> str:
              if transcripts are not available.
     """
     try:
-        transcript_data = YouTubeTranscriptApi.get_transcript(
-            params.video_id, languages=[params.language]
-        )
-        transcript_text = " ".join(item["text"] for item in transcript_data)
+        api = YouTubeTranscriptApi()
+        transcript_data = api.fetch(params.video_id, languages=[params.language])
+        transcript_text = " ".join(item.text for item in transcript_data)
 
         return json.dumps(
             {
